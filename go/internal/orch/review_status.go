@@ -6,6 +6,7 @@ import (
 
 	"github.com/Agent-Field/agentfield/sdk/go/harness"
 	"github.com/Agent-Field/pr-af/go/internal/harnessx"
+	"github.com/Agent-Field/pr-af/go/internal/schemas"
 )
 
 func (o *Orchestrator) phaseContext(ctx context.Context, name string) context.Context {
@@ -15,6 +16,9 @@ func (o *Orchestrator) phaseContext(ctx context.Context, name string) context.Co
 		}
 	})
 }
+
+// dimensionTaskName is the name a reviewer's phase and incomplete marker use.
+func dimensionTaskName(dim schemas.ReviewDimension) string { return dim.ID + " (" + dim.Name + ")" }
 
 func (o *Orchestrator) markIncomplete(name string) {
 	o.mu.Lock()

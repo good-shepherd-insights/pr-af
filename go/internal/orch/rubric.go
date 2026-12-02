@@ -5,9 +5,12 @@ package orch
 // existing parallel reviewer and skips the meta-selectors, the review layer
 // (evidence verifier, adversary, compound), coverage and consistency. Polish,
 // the merge gate and sub-reviews are switched off in config.FromInput.
+// The pr-report/1 is built from the raw reviewer findings, before synthesize
+// confidence-filters and truncates them.
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/Agent-Field/pr-af/go/internal/gatereport"
 	"github.com/Agent-Field/pr-af/go/internal/schemas"
@@ -27,6 +30,23 @@ func (o *Orchestrator) runRubricPhases(
 			return schemas.ReviewPlan{}, nil, err
 		}
 	}
+	for i := range findings {
+		findings[i].FilePath = o.normalizePath(findings[i].FilePath)
+	}
+
+	incompleteNames := stringSet(o.incompleteWork())
+	incomplete := make(map[string]bool, len(plan.Dimensions))
+	for _, d := range plan.Dimensions {
+		_, incomplete[d.ID] = incompleteNames[dimensionTaskName(d)]
+	}
+	report, err := json.Marshal(gatereport.Build(rubric, gatereport.Input{
+		PR: *o.prData, PRURL: strp(o.input.PrURL), IntakeType: o.intakeResult.PrType, // Run sets intakeResult first
+		Findings: findings, Incomplete: incomplete,
+	}))
+	if err != nil {
+		return schemas.ReviewPlan{}, nil, err
+	}
+	o.gateReport = report
 	return plan, o.synthesize(findings, nil), nil
 }
 

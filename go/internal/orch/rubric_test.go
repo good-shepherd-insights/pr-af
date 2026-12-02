@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/Agent-Field/pr-af/go/internal/config"
+	"github.com/Agent-Field/pr-af/go/internal/gatereport"
 	"github.com/Agent-Field/pr-af/go/internal/reasoners"
 	"github.com/Agent-Field/pr-af/go/internal/schemas"
 )
@@ -88,8 +90,9 @@ func TestRubricPathRunsOnlyGateReviewers(t *testing.T) {
 		}
 		findings := []any{}
 		if strings.HasPrefix(in.ReviewPrompt, "Duplication:") {
+			// Below the default 0.5 confidence filter: the gate must still see it.
 			findings = append(findings, map[string]any{
-				"title": "copied helper", "file_path": "src/w.ts", "line_start": 2, "severity": "important", "confidence": 0.9,
+				"title": "copied helper", "file_path": "src/w.ts", "line_start": 2, "severity": "important", "confidence": 0.3,
 			})
 		}
 		mu.Lock()
@@ -108,17 +111,55 @@ func TestRubricPathRunsOnlyGateReviewers(t *testing.T) {
 	if gh.posts != 0 {
 		t.Errorf("dry_run rubric review posted %d reviews", gh.posts)
 	}
-	if len(res.Findings) != 1 || res.Findings[0].DimensionID != "duplication" || res.Findings[0].FilePath != "src/w.ts" {
-		t.Fatalf("findings = %+v, want one carrying dimension_id duplication", res.Findings)
+	var rep gatereport.Report
+	if err := json.Unmarshal(res.GateReport, &rep); err != nil {
+		t.Fatalf("gate_report: %v (%s)", err, res.GateReport)
+	}
+	if rep.Verdict.Status != "BLOCK" || rep.Verdict.Reason != "duplication FAIL" || rep.LOC.Net != 2 {
+		t.Fatalf("report verdict = %+v loc = %+v", rep.Verdict, rep.LOC)
+	}
+	if ev := rep.Gates[0].Evidence; len(ev) != 1 || ev[0] != (gatereport.Evidence{File: "src/w.ts", Line: 2}) {
+		t.Fatalf("duplication evidence = %+v", ev)
 	}
 }
 
-func TestDefaultReviewerInputHasNoStaticBrief(t *testing.T) {
+func TestDefaultPathHasNoGateReport(t *testing.T) {
+	b, err := json.Marshal(schemas.ReviewResult{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "gate_report") {
+		t.Fatalf("ReviewResult without a rubric must not carry gate_report: %s", b)
+	}
 	in, err := json.Marshal(reasoners.ReviewDimensionInput{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(in), "static_brief") {
 		t.Fatalf("default reviewer input must not carry static_brief: %s", in)
+	}
+}
+
+// A reviewer the budget skips (here the per-phase review cap, which does not set
+// the global exhausted flag) is incomplete on the rubric path, so its gate is
+// N/M rather than PASS. The default path is unchanged.
+func TestRubricPathMarksSkippedReviewerIncomplete(t *testing.T) {
+	dim := schemas.ReviewDimension{ID: "slop", Name: "Slop"}
+	for _, rubric := range []*gatereport.Rubric{nil, {}} {
+		cfg := config.ReviewConfig{Rubric: rubric}
+		cfg.Budget.MaxDurationSeconds, cfg.Budget.MaxCostUSD = 3600, 1
+		cfg.Budget.EnforceCostCaps, cfg.Budget.PhaseBudgets = true, map[string]float64{"review": 0}
+		o := New(Deps{App: &fakeApp{}}, schemas.ReviewInput{}, cfg)
+		o.rfns.reviewDim = func(context.Context, reasoners.Deps, reasoners.ReviewDimensionInput) (map[string]any, error) {
+			t.Error("a reviewer ran past the review cap")
+			return nil, nil
+		}
+		plan := schemas.ReviewPlan{Dimensions: []schemas.ReviewDimension{dim}}
+		if err := o.runParallelReview(context.Background(), plan, make(chan []schemas.ReviewFinding, 1), 0, "", &dimensionParseStats{}); err != nil {
+			t.Fatal(err)
+		}
+		if got := slices.Contains(o.incompleteWork(), dimensionTaskName(dim)); got != (rubric != nil) || o.isBudgetExhausted() {
+			t.Errorf("rubric=%v: skipped reviewer marked incomplete = %v, want %v", rubric != nil, got, rubric != nil)
+		}
 	}
 }

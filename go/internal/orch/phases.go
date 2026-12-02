@@ -447,6 +447,9 @@ func (o *Orchestrator) runParallelReview(
 	runDim = func(dim schemas.ReviewDimension, depth int) {
 		g.Go(func() error {
 			if o.budgetOrTimeoutExhausted("review") {
+				if o.config.Rubric != nil { // the gate report scores a skipped reviewer N/M
+					o.markIncomplete(dimensionTaskName(dim))
+				}
 				return nil
 			}
 			if err := sem.Acquire(gctx, 1); err != nil {
@@ -490,7 +493,7 @@ func (o *Orchestrator) runParallelReview(
 
 			stats.recordAttempt()
 			o.recordDimensionAttempt()
-			resultRaw, err := o.rfns.reviewDim(o.phaseContext(gctx, dim.ID+" ("+dim.Name+")"), o.reasonerDeps(), reasoners.ReviewDimensionInput{
+			resultRaw, err := o.rfns.reviewDim(o.phaseContext(gctx, dimensionTaskName(dim)), o.reasonerDeps(), reasoners.ReviewDimensionInput{
 				ReviewPrompt:      dim.ReviewPrompt,
 				TargetFiles:       dim.TargetFiles,
 				ContextFiles:      dim.ContextFiles,
@@ -516,7 +519,7 @@ func (o *Orchestrator) runParallelReview(
 			stats.recordResult(schemaParseFailed)
 			o.recordDimensionResult(schemaParseFailed)
 			if schemaParseFailed {
-				o.markIncomplete(dim.ID + " (" + dim.Name + ")")
+				o.markIncomplete(dimensionTaskName(dim))
 				select {
 				case ch <- []schemas.ReviewFinding{}:
 				case <-gctx.Done():

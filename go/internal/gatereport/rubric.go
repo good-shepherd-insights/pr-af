@@ -8,6 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
+
+	"github.com/Agent-Field/pr-af/go/internal/schemas"
 )
 
 const rubricSchema = "pr-rubric/1"
@@ -15,11 +18,22 @@ const rubricSchema = "pr-rubric/1"
 // KindLLM marks a check answered by one rubric reviewer.
 const KindLLM = "llm"
 
+// intakeTypes are the IntakeResult.PrType values pr_type_map must cover.
+// intakeCatchAll also absorbs any value intake returns outside that list.
+var (
+	intakeTypes    = []string{"feature", "bugfix", "refactor", "docs", "infra", "mixed"}
+	intakeCatchAll = "mixed"
+	reportTypes    = []string{"feature", "fix", "optimization"}
+)
+
 // Check is one way a dimension is scored. An llm check is one reviewer
 // running Brief.
 type Check struct {
 	Kind  string `json:"kind"`
 	Brief string `json:"brief,omitempty"`
+
+	// FailMinSeverity: reviewer findings at or above it FAIL an llm check.
+	FailMinSeverity string `json:"fail_min_severity,omitempty"`
 }
 
 // Dimension is one gate.
@@ -27,6 +41,21 @@ type Dimension struct {
 	Key    string  `json:"key"`
 	Label  string  `json:"label"`
 	Checks []Check `json:"checks"`
+
+	// Relevant has no default: the validator rejects a dimension that leaves
+	// it unset. A relevant gate that is N/M forces FIX.
+	Relevant *bool `json:"relevant"`
+}
+
+// VerdictRules are the gate-key lists the verdict BLOCKs on.
+type VerdictRules struct {
+	BlockIfFail []string `json:"block_if_fail"`
+}
+
+// Targets is the net-LOC target scale; net LOC over P75 forces FIX.
+type Targets struct {
+	Median int `json:"median"`
+	P75    int `json:"p75"`
 }
 
 // Pattern is a regular expression (RE2) compiled when the rubric is decoded.
@@ -49,7 +78,13 @@ type Rubric struct {
 	ReviewerBrief string      `json:"reviewer_brief"`
 	LOC           struct {
 		Exclude Pattern `json:"exclude"`
+		Test    Pattern `json:"test"`
 	} `json:"loc"`
+
+	// Report and verdict inputs, read by Build.
+	Verdict   VerdictRules      `json:"verdict"`
+	Targets   Targets           `json:"targets"`
+	PRTypeMap map[string]string `json:"pr_type_map"`
 }
 
 // Parse decodes and validates a rubric. An absent or null rubric is (nil, nil).
@@ -76,6 +111,10 @@ func (r *Rubric) validate() error {
 		return errors.New("dimensions is empty")
 	case r.LOC.Exclude.Regexp == nil:
 		return errors.New("loc.exclude is required")
+	case r.LOC.Test.Regexp == nil:
+		return errors.New("loc.test is required")
+	case r.Targets.Median <= 0 || r.Targets.P75 < r.Targets.Median:
+		return errors.New("targets need 0 < median <= p75")
 	}
 	keys := map[string]bool{}
 	for _, d := range r.Dimensions {
@@ -87,10 +126,23 @@ func (r *Rubric) validate() error {
 			return fmt.Errorf("dimension %q: %w", d.Key, err)
 		}
 	}
+	for _, k := range r.Verdict.BlockIfFail {
+		if !keys[k] {
+			return fmt.Errorf("verdict names unknown dimension %q", k)
+		}
+	}
+	for _, t := range intakeTypes {
+		if !slices.Contains(reportTypes, r.PRTypeMap[t]) {
+			return fmt.Errorf("pr_type_map[%q] must be one of %v", t, reportTypes)
+		}
+	}
 	return nil
 }
 
 func validateDimension(d Dimension) error {
+	if d.Relevant == nil {
+		return errors.New("must set relevant")
+	}
 	if len(d.Checks) == 0 {
 		return errors.New("has no checks")
 	}
@@ -99,6 +151,8 @@ func validateDimension(d Dimension) error {
 		switch {
 		case c.Kind == KindLLM && c.Brief == "":
 			return errors.New("llm check needs a brief")
+		case c.Kind == KindLLM && !slices.Contains(schemas.ValidSeverities, schemas.Severity(c.FailMinSeverity)):
+			return errors.New("llm check needs a valid fail_min_severity")
 		case c.Kind == KindLLM:
 			llm++
 		default:
@@ -109,4 +163,19 @@ func validateDimension(d Dimension) error {
 		return errors.New("has more than one llm check")
 	}
 	return nil
+}
+
+// isCode reports whether a changed file counts as code: loc.test and
+// loc.exclude both leave it.
+func (r *Rubric) isCode(path string) bool {
+	return !r.LOC.Test.MatchString(path) && !r.LOC.Exclude.MatchString(path)
+}
+
+// prType maps an intake PR type to the report type; values outside the intake
+// list go through the catch-all.
+func (r *Rubric) prType(intake string) string {
+	if !slices.Contains(intakeTypes, intake) {
+		intake = intakeCatchAll
+	}
+	return r.PRTypeMap[intake]
 }

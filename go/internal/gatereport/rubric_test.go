@@ -38,15 +38,22 @@ func TestParseValidation(t *testing.T) {
 	}
 
 	for name, tc := range map[string]struct{ old, new, want string }{
-		"wrong schema":   {`"pr-rubric/1"`, `"pr-rubric/2"`, "schema must be"},
-		"unknown kind":   {`"kind": "llm", "brief": "Slop`, `"kind": "lint", "brief": "Slop`, `unknown check kind "lint"`},
-		"missing brief":  {`"brief": "Slop`, `"note": "Slop`, "needs a brief"},
-		"no checks":      {`"checks": [{"kind": "llm", "brief": "Slop`, `"checks": [], "x": [{"brief": "Slop`, "has no checks"},
-		"two llm checks": {`"checks": [{"kind": "llm", "brief": "Slop`, `"checks": [{"kind": "llm", "brief": "x"}, {"kind": "llm", "brief": "Slop`, "more than one llm check"},
-		"repeated key":   {`"key": "slop"`, `"key": "coupling"`, "repeated"},
-		"no dimensions":  {`"dimensions": [`, `"dimensions": [], "x": [`, "dimensions is empty"},
-		"bad regex":      {`"exclude": "`, `"exclude": "(?<=x)", "x": "`, "error parsing regexp"},
-		"missing loc":    {`"exclude": `, `"x": `, "loc.exclude is required"},
+		"wrong schema":     {`"pr-rubric/1"`, `"pr-rubric/2"`, "schema must be"},
+		"unknown kind":     {`"kind": "llm", "fail_min_severity": "important", "brief": "Slop`, `"kind": "lint", "brief": "Slop`, `unknown check kind "lint"`},
+		"missing brief":    {`"brief": "Slop`, `"note": "Slop`, "needs a brief"},
+		"no checks":        {`"checks": [{"kind": "llm", "fail_min_severity": "important", "brief": "Slop`, `"checks": [], "x": [{"brief": "Slop`, "has no checks"},
+		"two llm checks":   {`"checks": [{"kind": "llm", "fail_min_severity": "important", "brief": "Slop`, `"checks": [{"kind": "llm", "fail_min_severity": "important", "brief": "x"}, {"kind": "llm", "fail_min_severity": "important", "brief": "Slop`, "more than one llm check"},
+		"repeated key":     {`"key": "slop"`, `"key": "coupling"`, "repeated"},
+		"no dimensions":    {`"dimensions": [`, `"dimensions": [], "x": [`, "dimensions is empty"},
+		"bad regex":        {`"exclude": "`, `"exclude": "(?<=x)", "x": "`, "error parsing regexp"},
+		"missing loc":      {`"exclude": `, `"x": `, "loc.exclude is required"},
+		"missing relevant": {`"relevant": true,`, ``, `dimension "duplication": must set relevant`},
+		"bad severity":     {`"fail_min_severity": "important", "brief": "Slop`, `"fail_min_severity": "high", "brief": "Slop`, "fail_min_severity"},
+		"verdict key":      {`"block_if_fail": ["duplication"`, `"block_if_fail": ["speed"`, `unknown dimension "speed"`},
+		"pr type gap":      {`"infra": "feature",`, ``, `pr_type_map["infra"]`},
+		"pr type value":    {`"docs": "feature"`, `"docs": "docs"`, `pr_type_map["docs"]`},
+		"targets":          {`"p75": 400`, `"p75": 100`, "targets"},
+		"missing loc.test": {`"test": `, `"x": `, "loc.test is required"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			mutated := strings.Replace(raw, tc.old, tc.new, 1)
