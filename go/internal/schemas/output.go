@@ -1,5 +1,7 @@
 package schemas
 
+import "encoding/json"
+
 // This file ports schemas/output.py — the final pipeline deliverables.
 
 // ScoredFinding is a finding after scoring, dedup, and line mapping. Seeded
@@ -76,6 +78,8 @@ type ReviewResult struct {
 	Findings []ScoredFinding `json:"findings"` // All scored findings
 	Summary  ReviewSummary   `json:"summary"`
 	Metadata ReviewMetadata  `json:"metadata"`
+	// GateReport is the pr-report/1 document, set only when a rubric was sent.
+	GateReport json.RawMessage `json:"gate_report,omitempty"`
 }
 
 // ReviewMetadata holds pipeline metadata for debugging and observability. The

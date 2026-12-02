@@ -16,6 +16,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -147,6 +148,7 @@ type Orchestrator struct {
 	adversaryConfirmedCount  int
 	adversaryChallengedCount int
 	effectiveDepth           string
+	gateReport               json.RawMessage // pr-report/1, rubric path only
 
 	patchesCache    []prompts.StrPair
 	patchesCacheSet bool
@@ -490,6 +492,7 @@ func (o *Orchestrator) finish(
 	if err != nil {
 		return schemas.ReviewResult{}, err
 	}
+	result.GateReport = o.gateReport
 	o.cleanupFn()
 	return result, nil
 }
