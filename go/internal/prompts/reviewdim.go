@@ -26,6 +26,7 @@ type ReviewDimensionOptions struct {
 	AllDimensionNames []string
 	ReviewerFeedback  string
 	PrimedCode        string
+	StaticBrief       string // replaces reviewDimStatic when non-empty
 }
 
 // ReviewDimensionPrompt builds the review_dimension reviewer prompt.
@@ -147,6 +148,11 @@ func ReviewDimensionPrompt(o ReviewDimensionOptions) string {
 			"Report all findings directly, even if uncertain."
 	}
 
+	brief := reviewDimStatic
+	if o.StaticBrief != "" {
+		brief = o.StaticBrief
+	}
+
 	contextFiles := "none"
 	if len(o.ContextFiles) > 0 {
 		contextFiles = joinComma(o.ContextFiles)
@@ -165,7 +171,7 @@ func ReviewDimensionPrompt(o ReviewDimensionOptions) string {
 		dimensionsSection +
 		diffSection +
 		primedSection +
-		reviewDimStatic +
+		brief +
 		spawnInstruction
 }
 
