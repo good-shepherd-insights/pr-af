@@ -692,7 +692,7 @@ func TestPostReview_DoesNotRetryOtherClientErrors(t *testing.T) {
 	}
 }
 
-func TestIsRetryablePostReviewError_StatusBoundaries(t *testing.T) {
+func TestIsRetryablePostError_StatusBoundaries(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		status int

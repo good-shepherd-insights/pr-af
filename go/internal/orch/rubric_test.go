@@ -188,3 +188,61 @@ func TestRubricCheckRunDoesNotWaitForHITL(t *testing.T) {
 		})
 	}
 }
+
+// A HITL rerun posts a new pr-af/gate check run for the re-reviewed diff, which
+// supersedes the first on GitHub, and a successful later post clears the
+// earlier failure: incomplete_work describes the latest run only.
+func TestRubricCheckRunRerunSupersedes(t *testing.T) {
+	gh := &reviewFixtureGH{checkErr: &github.APIError{StatusCode: 502, Body: "bad gateway"}}
+	o, _ := rubricOrchestrator(t, false, gh, 0)
+	o.config.HITL.MaxReviewRevisions = 1
+	o.rfns.reviewDim = func(_ context.Context, _ reasoners.Deps, in reasoners.ReviewDimensionInput) (map[string]any, error) {
+		gate := "Gate: tests." // first pass: a non-blocking FAIL (FIX)
+		if in.ReviewerFeedback != "" {
+			gate = "Gate: duplication." // rerun: a blocking FAIL (BLOCK)
+		}
+		findings := []any{}
+		if strings.HasPrefix(in.ReviewPrompt, gate) {
+			findings = append(findings, map[string]any{"title": "x", "file_path": "src/w.go", "line_start": 2, "severity": "important", "confidence": 0.9})
+		}
+		return map[string]any{"findings": findings, "sub_reviews": []any{}}, nil
+	}
+	o.buildHaxClientFn = func() *hitl.HaxClient { return &hitl.HaxClient{} }
+	o.approvalWebhookFn = func() *string { return nil }
+	approvals := 0
+	o.requestApprovalFn = func(_ context.Context, args hitl.RequestReviewApprovalArgs) hitl.ReviewDecision {
+		approvals++
+		if len(gh.checkRuns) != approvals {
+			t.Errorf("approval %d requested after %d check runs, want %d", approvals, len(gh.checkRuns), approvals)
+		}
+		if approvals == 1 {
+			gh.checkErr = nil // the rerun's post succeeds
+			return hitl.ReviewDecision{Action: hitl.ActionRerun, Instructions: "look again"}
+		}
+		selected := map[string]struct{}{}
+		for _, f := range args.Findings {
+			selected[f.ID] = struct{}{}
+		}
+		return hitl.ReviewDecision{Action: hitl.ActionPost, SelectedFindingIDs: selected}
+	}
+
+	res, err := o.Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if approvals != 2 || len(gh.checkRuns) != 2 {
+		t.Fatalf("approvals %d, check runs %+v; want 2 and 2", approvals, gh.checkRuns)
+	}
+	for i, want := range []string{"FIX: tests FAIL", "BLOCK: duplication FAIL"} {
+		if run := gh.checkRuns[i]; run.Name != GateCheckName || run.HeadSHA != "head7" || run.Title != want || run.Conclusion != "failure" {
+			t.Errorf("check run %d = %+v, want %q on head7", i+1, run, want)
+		}
+	}
+	var rep gatereport.Report
+	if err := json.Unmarshal(res.GateReport, &rep); err != nil || rep.Verdict.Status != gatereport.Block {
+		t.Errorf("gate_report = %s (%v), want the rerun's BLOCK", res.GateReport, err)
+	}
+	if slices.Contains(res.Metadata.IncompleteWork, GateCheckName+" check run not posted") {
+		t.Errorf("incomplete_work %v still lists the superseded failed post", res.Metadata.IncompleteWork)
+	}
+}
