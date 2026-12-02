@@ -130,7 +130,7 @@ func TestDecideMatrix(t *testing.T) {
 		"net at p75":              {nil, 400, "SHIP", "ship_if"},
 		"net over p75":            {nil, 401, "FIX", "fix_if_net_over_p75"},
 		"blocking gate fails":     {map[string]Gate{"slop": fail("src/a.ts")}, 5, "BLOCK", "block_if_any_fail"},
-		"non-blocking gate fails": {map[string]Gate{"extensibility": fail("src/app.config.ts")}, 5, "FIX", "fix_if_any_fail"},
+		"non-blocking gate fails": {map[string]Gate{"extensibility": fail("src/a.ts")}, 5, "FIX", "fix_if_any_fail"},
 		"relevant gate N/M":       {map[string]Gate{"duplication": {Status: NotMeasured}}, 5, "FIX", "fix_if_relevant_n_m"},
 		"block beats fix":         {map[string]Gate{"coupling": fail("src/a.ts"), "extensibility": fail("src/a.ts")}, 900, "BLOCK", "block_if_any_fail"},
 		"fix reasons accumulate":  {map[string]Gate{"patchwork": {Status: NotMeasured}, "extensibility": fail("src/a.ts")}, 401, "FIX", "fix_if_relevant_n_m,fix_if_any_fail,fix_if_net_over_p75"},
@@ -197,7 +197,8 @@ func TestBuildReport(t *testing.T) {
 		t.Fatalf("loc = %+v targets = %+v", rep.LOC, rep.Targets)
 	}
 	for key, want := range map[string]string{
-		"duplication": Fail, "coupling": Pass, "slop": NotMeasured, "patchwork": Pass, "extensibility": NotMeasured,
+		"duplication": Fail, "coupling": Fail, "slop": NotMeasured, "patchwork": Pass, "extensibility": NotMeasured,
+		"optimization": NotMeasured, "tests": Pass,
 	} {
 		if g := gateByKey(t, rep, key); g.Status != want {
 			t.Errorf("gate %s = %s (%+v), want %s", key, g.Status, g, want)
@@ -212,7 +213,14 @@ func TestBuildReport(t *testing.T) {
 	if g := gateByKey(t, rep, "slop"); g.Metric != "0/1 findings cited" {
 		t.Fatalf("slop gate = %+v, want N/M with its citation count", g)
 	}
-	if rep.Verdict.Status != "BLOCK" || rep.Verdict.Reason != "duplication FAIL" || rep.Verdict.RuleHit != "block_if_any_fail" {
+	// src/app.config.ts adds 11 lines, over coupling's central max_added_lines of 10.
+	if g := gateByKey(t, rep, "coupling"); !slices.Equal(g.Evidence, []Evidence{{"src/app.config.ts", 2}}) || g.Metric != "0 findings · 1 central files cited" {
+		t.Fatalf("coupling gate = %+v", g)
+	}
+	if g := gateByKey(t, rep, "tests"); g.Metric != "+30 test lines" {
+		t.Fatalf("tests gate = %+v", g)
+	}
+	if rep.Verdict.Status != "BLOCK" || rep.Verdict.Reason != "duplication FAIL, coupling FAIL" || rep.Verdict.RuleHit != "block_if_any_fail" {
 		t.Fatalf("verdict = %+v", rep.Verdict)
 	}
 }

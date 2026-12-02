@@ -13,7 +13,8 @@
       "label": "Coupling",
       "relevant": true,
       "checks": [
-        {"kind": "llm", "fail_min_severity": "important", "brief": "Coupling: find added imports that create an unjustified new cross-module dependency, close an import cycle, or reach through 3+ levels of relative path, and unnecessary edits to central config or dispatcher files."}
+        {"kind": "llm", "fail_min_severity": "important", "brief": "Coupling: find added imports that create an unjustified new cross-module dependency, close an import cycle, or reach through 3+ levels of relative path, and unnecessary edits to central config or dispatcher files."},
+        {"kind": "rule", "rule": "central_file_touched", "params": {"max_added_lines": 10}}
       ]
     },
     {
@@ -27,7 +28,8 @@
       "label": "Patchwork",
       "relevant": true,
       "checks": [
-        {"kind": "llm", "fail_min_severity": "important", "brief": "One-off patchwork: find added hard-coded values that belong in config or data, special-case branches for one input, a fix layered inside an earlier fix, and one-off wiring."}
+        {"kind": "llm", "fail_min_severity": "important", "brief": "One-off patchwork: find added hard-coded values that belong in config or data, special-case branches for one input, a fix layered inside an earlier fix, and one-off wiring."},
+        {"kind": "rule", "rule": "followup_fix_window", "optional": true}
       ]
     },
     {
@@ -35,10 +37,24 @@
       "label": "Extensibility",
       "relevant": true,
       "checks": [{"kind": "llm", "fail_min_severity": "important", "brief": "Extensibility: find added code that bolts on a new switch/if branch, copy-paste or per-case wiring where an existing registry, plugin point or shared module should have been reused or extended."}]
+    },
+    {
+      "key": "optimization",
+      "label": "Optimization",
+      "relevant": false,
+      "owner_decision": "OPEN: the owner has not decided whether optimization is relevant. relevant=false shows N/M plus a gap line; relevant=true makes N/M force FIX on every PR until a measurement rule (e.g. bundle-size delta) is added to the registry. N/M is never a pass.",
+      "checks": [{"kind": "rule", "rule": "not_measured"}]
+    },
+    {
+      "key": "tests",
+      "label": "Tests",
+      "relevant": true,
+      "checks": [{"kind": "rule", "rule": "tests_required", "params": {"min_net_lines": 100, "always_for_types": ["fix"]}}]
     }
   ],
   "verdict": {
-    "block_if_fail": ["duplication", "coupling", "slop", "patchwork"]
+    "block_if_fail": ["duplication", "coupling", "slop", "patchwork"],
+    "block_if_fail_in_central": ["extensibility"]
   },
   "targets": {"median": 150, "p75": 400},
   "pr_type_map": {
@@ -49,6 +65,7 @@
     "infra": "feature",
     "mixed": "feature"
   },
+  "central_files": ["\\.config\\.[cm]?[jt]s$", "(^|/)(registry|dispatcher|routes?)\\.[a-z]+$"],
   "loc": {
     "test": "(^tests?/|/tests?/|__tests__/|^e2e/|/e2e/|^cypress/|\\.test\\.|\\.spec\\.|\\.tools\\.ts$|_test\\.go$|(^|/)test_[^/]*\\.py$)",
     "exclude": "((^|/)(package-lock\\.json|pnpm-lock\\.yaml|yarn\\.lock|bun\\.lockb?|npm-shrinkwrap\\.json)$|\\.lock$|payload-types\\.ts|importMap\\.js|drizzle/.*/meta/|\\.d\\.ts$|^public/|^src/content/|^content/|^src/data/|\\.md$|\\.mdx$|\\.txt$|\\.json$|\\.(png|jpe?g|webp|avif|svg|gif|ico|woff2?|ttf|otf|eot|mp4|webm|mov|pdf|zip)$|^screenshots/|^docs/|^\\.claude/|^\\.agent|^\\.codex|^graphify-out/|^tests?/|/migrations/)"

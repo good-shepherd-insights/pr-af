@@ -18,6 +18,9 @@ const rubricSchema = "pr-rubric/1"
 // KindLLM marks a check answered by one rubric reviewer.
 const KindLLM = "llm"
 
+// kindRule marks a check scored by a deterministic registry rule.
+const kindRule = "rule"
+
 // intakeTypes are the IntakeResult.PrType values pr_type_map must cover.
 // intakeCatchAll also absorbs any value intake returns outside that list.
 var (
@@ -34,6 +37,12 @@ type Check struct {
 
 	// FailMinSeverity: reviewer findings at or above it FAIL an llm check.
 	FailMinSeverity string `json:"fail_min_severity,omitempty"`
+
+	// Rule names a registry rule (kind "rule") and Params its parameters. An
+	// Optional check that is N/M does not make its gate N/M.
+	Rule     string     `json:"rule,omitempty"`
+	Params   RuleParams `json:"params"`
+	Optional bool       `json:"optional,omitempty"`
 }
 
 // Dimension is one gate.
@@ -50,6 +59,9 @@ type Dimension struct {
 // VerdictRules are the gate-key lists the verdict BLOCKs on.
 type VerdictRules struct {
 	BlockIfFail []string `json:"block_if_fail"`
+
+	// BlockIfFailInCentral gates BLOCK only when a FAIL cites a central file.
+	BlockIfFailInCentral []string `json:"block_if_fail_in_central"`
 }
 
 // Targets is the net-LOC target scale; net LOC over P75 forces FIX.
@@ -85,6 +97,9 @@ type Rubric struct {
 	Verdict   VerdictRules      `json:"verdict"`
 	Targets   Targets           `json:"targets"`
 	PRTypeMap map[string]string `json:"pr_type_map"`
+
+	// CentralFiles match config and dispatch files a change should rarely grow.
+	CentralFiles []Pattern `json:"central_files"`
 }
 
 // Parse decodes and validates a rubric. An absent or null rubric is (nil, nil).
@@ -126,7 +141,7 @@ func (r *Rubric) validate() error {
 			return fmt.Errorf("dimension %q: %w", d.Key, err)
 		}
 	}
-	for _, k := range r.Verdict.BlockIfFail {
+	for _, k := range append(slices.Clip(r.Verdict.BlockIfFail), r.Verdict.BlockIfFailInCentral...) {
 		if !keys[k] {
 			return fmt.Errorf("verdict names unknown dimension %q", k)
 		}
@@ -155,6 +170,11 @@ func validateDimension(d Dimension) error {
 			return errors.New("llm check needs a valid fail_min_severity")
 		case c.Kind == KindLLM:
 			llm++
+		case c.Kind == kindRule && rules[c.Rule].run == nil:
+			return fmt.Errorf("unknown rule %q", c.Rule)
+		case c.Kind == kindRule && rules[c.Rule].ready != nil && !rules[c.Rule].ready(c.Params):
+			return fmt.Errorf("rule %q is missing a required param", c.Rule)
+		case c.Kind == kindRule:
 		default:
 			return fmt.Errorf("unknown check kind %q", c.Kind)
 		}
@@ -163,6 +183,10 @@ func validateDimension(d Dimension) error {
 		return errors.New("has more than one llm check")
 	}
 	return nil
+}
+
+func (r *Rubric) isCentral(path string) bool {
+	return slices.ContainsFunc(r.CentralFiles, func(p Pattern) bool { return p.MatchString(path) })
 }
 
 // isCode reports whether a changed file counts as code: loc.test and

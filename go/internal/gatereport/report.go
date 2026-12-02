@@ -65,9 +65,10 @@ func Build(r *Rubric, in Input) Report {
 	loc := countLOC(r, in.PR.ChangedFiles)
 	added := parseAdded(in.PR.Diff)
 	prType := r.prType(in.IntakeType)
+	env := ruleEnv{rubric: r, in: in, loc: loc, added: added}
 	gates := make([]Gate, 0, len(r.Dimensions))
 	for _, d := range r.Dimensions {
-		res := llmCheck(d.Checks[0], d.Key, in, added) // the validator allows only one check, an llm one
+		res := env.merge(d)
 		gates = append(gates, scoreGate(d.Key, res))
 	}
 
