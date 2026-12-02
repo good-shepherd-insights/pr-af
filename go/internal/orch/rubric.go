@@ -2,8 +2,8 @@ package orch
 
 // rubric.go is the gate-only path (config.Rubric set): one existing reviewer
 // per briefed rubric dimension, then the pr-report/1 from the raw findings,
-// before synthesize filters them. The rest of the pipeline is skipped. finish
-// publishes the report (publishGateReport).
+// before synthesize filters them, posted at once as a check run. The rest of
+// the pipeline is skipped; finish attaches the report (attachGateReport).
 
 import (
 	"context"
@@ -50,36 +50,51 @@ func (o *Orchestrator) runRubricPhases(ctx context.Context, reviewerFeedback str
 		PR: *o.prData, PRURL: strp(o.input.PrURL), IntakeType: o.intakeResult.PrType, // Run sets intakeResult first
 		Findings: findings, Incomplete: incomplete,
 	})
-	o.gateReport = &rep
+	o.gate.report = &rep
+	o.postGateCheck(ctx)
 	return plan, o.synthesize(findings, nil), nil
+}
+
+// gateState is the rubric path's per-run state: the latest report and whether
+// posting its check run failed.
+type gateState struct {
+	report   *gatereport.Report
+	checkErr error
 }
 
 // GateCheckName is the check run the gate result is posted as. Org rulesets
 // require it by name, so it must stay stable.
 const GateCheckName = "pr-af/gate"
 
-// publishGateReport attaches the pr-report/1 to result. Unless this is a dry
-// run or there is no PR URL (postReview's rule), it also posts the verdict as
-// the GateCheckName check run on the head SHA. Unlike the review, the check run
-// does not depend on the HITL post decision: it is the gate status, not
-// comments. A failed post is logged like postReview and listed in
-// metadata.incomplete_work. Without a rubric it does nothing.
-func (o *Orchestrator) publishGateReport(ctx context.Context, result *schemas.ReviewResult) {
-	if o.gateReport == nil {
-		return
-	}
-	// Marshal cannot fail: a Report holds only strings, ints, bools, pointers and slices.
-	result.GateReport, _ = json.Marshal(o.gateReport)
+// postGateCheck posts the latest report as the GateCheckName check run on the
+// reviewed head SHA as soon as it is built, so a required check never waits
+// for HITL approval. Each HITL rerun posts again, and GitHub shows the newest
+// run of a name. Like postReview it posts nothing on a dry run or without a PR
+// URL, and logs failures; the last failure is kept for attachGateReport.
+func (o *Orchestrator) postGateCheck(ctx context.Context) {
 	if o.input.DryRun || strp(o.input.PrURL) == "" {
 		return
 	}
-	v := o.gateReport.Verdict
-	err := o.deps.GH.CreateCheckRun(ctx, o.prData.Owner, o.prData.Repo, github.CheckRun{
+	v := o.gate.report.Verdict
+	o.gate.checkErr = o.deps.GH.CreateCheckRun(ctx, o.prData.Owner, o.prData.Repo, github.CheckRun{
 		Name: GateCheckName, HeadSHA: o.prData.HeadSHA, Conclusion: checkConclusion(v.Status),
-		Title: v.Status + ": " + v.Reason, Summary: o.gateReport.Summary(),
+		Title: v.Status + ": " + v.Reason, Summary: o.gate.report.Summary(),
 	})
-	if err != nil {
-		fmt.Printf("[PR-AF] Failed to post %s check run (check runs need a GitHub App installation token with checks:write): %v\n", GateCheckName, err)
+	if o.gate.checkErr != nil {
+		fmt.Printf("[PR-AF] Failed to post %s check run (check runs need a GitHub App installation token with checks:write): %v\n", GateCheckName, o.gate.checkErr)
+	}
+}
+
+// attachGateReport puts the pr-report/1 on result and lists a check run that
+// could not be posted in metadata.incomplete_work. Without a rubric it does
+// nothing.
+func (o *Orchestrator) attachGateReport(result *schemas.ReviewResult) {
+	if o.gate.report == nil {
+		return
+	}
+	// Marshal cannot fail: a Report holds only strings, ints, bools, pointers and slices.
+	result.GateReport, _ = json.Marshal(o.gate.report)
+	if o.gate.checkErr != nil {
 		result.Metadata.IncompleteWork = append(result.Metadata.IncompleteWork, GateCheckName+" check run not posted")
 	}
 }

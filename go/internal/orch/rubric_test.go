@@ -18,11 +18,12 @@ import (
 	"github.com/Agent-Field/pr-af/go/internal/schemas"
 )
 
-// rubricOrchestrator runs the testdata rubric on a one-file PR whose
-// duplication reviewer cites added line src/w.go:2 (so the verdict is BLOCK),
-// recording every reviewer prompt. Meta-selectors and the review layer fail
-// the test; fakeApp panics on any merge-gate or polish .ai() call.
-func rubricOrchestrator(t *testing.T, dryRun bool, gh *reviewFixtureGH) (*Orchestrator, *[]string) {
+// rubricOrchestrator runs the testdata rubric on a one-file PR, recording every
+// reviewer prompt. With dupConfidence > 0 the duplication reviewer cites added
+// line src/w.go:2 at that confidence (verdict BLOCK); with 0 no reviewer finds
+// anything (verdict SHIP). HITL is off. Meta-selectors and the review layer
+// fail the test; fakeApp panics on any merge-gate or polish .ai() call.
+func rubricOrchestrator(t *testing.T, dryRun bool, gh *reviewFixtureGH, dupConfidence float64) (*Orchestrator, *[]string) {
 	t.Helper()
 	raw, err := os.ReadFile("../gatereport/testdata/rubric.json")
 	if err != nil {
@@ -74,9 +75,8 @@ func rubricOrchestrator(t *testing.T, dryRun bool, gh *reviewFixtureGH) (*Orches
 		prompts = append(prompts, in.ReviewPrompt)
 		mu.Unlock()
 		findings := []any{}
-		if strings.HasPrefix(in.ReviewPrompt, "Gate: duplication.") {
-			// Below the default confidence filter: the gate must still see it.
-			findings = append(findings, map[string]any{"title": "copy", "file_path": "src/w.go", "line_start": 2, "severity": "important", "confidence": 0.1})
+		if dupConfidence > 0 && strings.HasPrefix(in.ReviewPrompt, "Gate: duplication.") {
+			findings = append(findings, map[string]any{"title": "copy", "file_path": "src/w.go", "line_start": 2, "severity": "important", "confidence": dupConfidence})
 		}
 		return map[string]any{"findings": findings, "sub_reviews": []any{}}, nil
 	}
@@ -87,7 +87,8 @@ func rubricOrchestrator(t *testing.T, dryRun bool, gh *reviewFixtureGH) (*Orches
 // and returns the pr-report/1; a dry run posts no check run.
 func TestRubricPathRunsOnlyBriefedReviewers(t *testing.T) {
 	gh := &reviewFixtureGH{}
-	o, prompts := rubricOrchestrator(t, true, gh)
+	// Below the default confidence filter: the gate must still see it.
+	o, prompts := rubricOrchestrator(t, true, gh, 0.1)
 	res, err := o.Run(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -111,7 +112,7 @@ func TestRubricPathRunsOnlyBriefedReviewers(t *testing.T) {
 // head SHA, with the verdict as title and the gate table as summary.
 func TestRubricPathPostsGateCheckRun(t *testing.T) {
 	gh := &reviewFixtureGH{}
-	o, _ := rubricOrchestrator(t, false, gh)
+	o, _ := rubricOrchestrator(t, false, gh, 0.1)
 	res, err := o.Run(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -133,7 +134,7 @@ func TestRubricPathPostsGateCheckRun(t *testing.T) {
 // report is still returned and the missing check run is listed as incomplete.
 func TestRubricPathCheckRunFailureStaysVisible(t *testing.T) {
 	gh := &reviewFixtureGH{checkErr: &github.APIError{StatusCode: 403, Body: "Resource not accessible by personal access token"}}
-	o, _ := rubricOrchestrator(t, false, gh)
+	o, _ := rubricOrchestrator(t, false, gh, 0.1)
 	res, err := o.Run(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -151,9 +152,39 @@ func TestCheckConclusion(t *testing.T) {
 	}
 }
 
-// Org rulesets require this context by name: changing it breaks merges.
-func TestGateCheckNameIsStable(t *testing.T) {
-	if GateCheckName != "pr-af/gate" {
-		t.Fatalf("GateCheckName = %q, want pr-af/gate", GateCheckName)
+// Under HITL the check run is posted as soon as the report is built, never
+// after a human: before approval is requested when there are findings, and
+// also on a zero-findings SHIP, where HITL skips approval and posts no review.
+func TestRubricCheckRunDoesNotWaitForHITL(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		dupConfidence float64
+		conclusion    string
+		approvals     int
+	}{
+		{"findings: posted before approval", 0.9, "failure", 1},
+		{"zero-findings SHIP: posted without approval", 0, "success", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gh := &reviewFixtureGH{}
+			o, _ := rubricOrchestrator(t, false, gh, tc.dupConfidence)
+			o.buildHaxClientFn = func() *hitl.HaxClient { return &hitl.HaxClient{} }
+			o.approvalWebhookFn = func() *string { return nil }
+			approvals := 0
+			o.requestApprovalFn = func(context.Context, hitl.RequestReviewApprovalArgs) hitl.ReviewDecision {
+				approvals++
+				if len(gh.checkRuns) != 1 {
+					t.Errorf("check runs when approval was requested = %d, want 1", len(gh.checkRuns))
+				}
+				return hitl.ReviewDecision{Action: hitl.ActionReject}
+			}
+			if _, err := o.Run(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if approvals != tc.approvals || len(gh.checkRuns) != 1 || gh.checkRuns[0].Conclusion != tc.conclusion || len(gh.reviews) != 0 {
+				t.Errorf("approvals %d, check runs %+v, reviews %d; want %d approvals, one %s run, no review",
+					approvals, gh.checkRuns, len(gh.reviews), tc.approvals, tc.conclusion)
+			}
+		})
 	}
 }

@@ -53,7 +53,7 @@ import (
 
 const defaultBaseURL = "https://api.github.com"
 
-const postReviewMaxAttempts = 3
+const postMaxAttempts = 3
 
 var prURLRe = regexp.MustCompile(`^https?://github\.com/([^/]+)/([^/]+)/pull/(\d+)`)
 
@@ -550,17 +550,17 @@ func (c *client) postJSON(ctx context.Context, owner, repo, path string, payload
 	endpoint := fmt.Sprintf("%s/repos/%s/%s/%s", c.baseURL, owner, repo, path)
 
 	var lastErr error
-	for attempt := 0; attempt < postReviewMaxAttempts; attempt++ {
+	for attempt := 0; attempt < postMaxAttempts; attempt++ {
 		body, err := c.request(ctx, http.MethodPost, endpoint, authHeaders, payload, 60*time.Second)
 		if err == nil {
 			return body, nil
 		}
-		if !isRetryablePostReviewError(err) {
+		if !isRetryablePostError(err) {
 			return nil, err
 		}
 
 		lastErr = err
-		if attempt == postReviewMaxAttempts-1 {
+		if attempt == postMaxAttempts-1 {
 			break
 		}
 		if err := c.sleep(ctx, time.Duration(1<<(attempt+1))*time.Second); err != nil {
@@ -570,10 +570,10 @@ func (c *client) postJSON(ctx context.Context, owner, repo, path string, payload
 	return nil, lastErr
 }
 
-// isRetryablePostReviewError reports whether a postJSON failure (a review or
+// isRetryablePostError reports whether a postJSON failure (a review or
 // a check run) is transient. Client errors are deliberately excluded so the
 // orchestrator can retain ownership of its semantic 422 own-PR fallback.
-func isRetryablePostReviewError(err error) bool {
+func isRetryablePostError(err error) bool {
 	var apiErr *APIError
 	if errors.As(err, &apiErr) {
 		return apiErr.StatusCode >= 500 && apiErr.StatusCode <= 599
