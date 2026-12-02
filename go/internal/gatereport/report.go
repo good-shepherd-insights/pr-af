@@ -16,6 +16,13 @@ const (
 	NotMeasured = "N/M"
 )
 
+// Verdicts, decided from the gates only.
+const (
+	Ship  = "SHIP"
+	Fix   = "FIX"
+	Block = "BLOCK"
+)
+
 // Input is what the orchestrator knows once the rubric reviewers have run.
 type Input struct {
 	PR         schemas.GitHubPRData
@@ -37,9 +44,9 @@ type Report struct {
 		URL    string `json:"url,omitempty"`
 		Type   string `json:"type"`
 	} `json:"pr"`
-	LOC     LOC     `json:"loc"`
-	Targets Targets `json:"targets"`
-	Verdict Verdict `json:"verdict"`
+	LOC     LOC      `json:"loc"`
+	Targets *Targets `json:"targets,omitempty"`
+	Verdict Verdict  `json:"verdict"`
 	Rules   struct {
 		BlockIfAnyFail []string `json:"block_if_any_fail"`
 		FixIf          string   `json:"fix_if"`
@@ -50,7 +57,8 @@ type Report struct {
 }
 
 // LOC counts the per-file Additions/Deletions git or GitHub reported for code
-// files: those neither loc.test nor loc.exclude matches.
+// files: those neither loc.test nor loc.exclude matches. It is context only and
+// never enters the verdict.
 type LOC struct {
 	Net          int `json:"net"`
 	FilesTouched int `json:"files_touched"`
@@ -86,10 +94,11 @@ func Build(r *Rubric, in Input) Report {
 	rep.Project.Name = in.PR.Repo
 	rep.PR.Number, rep.PR.Title, rep.PR.URL = in.PR.Number, in.PR.Title, in.PRURL
 	rep.PR.Type = prType(in.IntakeType, in.PR.Title)
-	rep.Verdict = decide(r, rep.Gates, rep.LOC.Net)
+	rep.Verdict = decide(r, rep.Gates)
+	relevant := strings.Join(r.relevantKeys(), ", ")
 	rep.Rules.BlockIfAnyFail = r.Verdict.BlockIfFail
-	rep.Rules.FixIf = fmt.Sprintf("not BLOCK and (any gate FAIL, a relevant gate N/M, or net LOC > %d)", r.Targets.P75)
-	rep.Rules.ShipIf = fmt.Sprintf("no gate FAIL, no relevant gate N/M, and net LOC <= %d", r.Targets.P75)
+	rep.Rules.FixIf = "not BLOCK and (any gate FAIL or a relevant gate N/M; relevant: " + relevant + ")"
+	rep.Rules.ShipIf = "no gate FAIL and every relevant gate PASS (relevant: " + relevant + ")"
 	return rep
 }
 
@@ -156,9 +165,9 @@ func scoreGate(d Dimension, in Input, added map[string]map[int]bool) Gate {
 	return g
 }
 
-// decide: BLOCK if a block_if_fail gate FAILs; else FIX if any gate FAILs, a
-// relevant gate is N/M, or net LOC exceeds targets.p75; else SHIP.
-func decide(r *Rubric, gates []Gate, net int) Verdict {
+// decide: BLOCK if a block_if_fail gate FAILs; else FIX if any gate FAILs or a
+// relevant gate is N/M; else SHIP. Only gates decide: LOC is not an input.
+func decide(r *Rubric, gates []Gate) Verdict {
 	var block, fix []string
 	for i, d := range r.Dimensions {
 		switch g := gates[i]; {
@@ -170,16 +179,13 @@ func decide(r *Rubric, gates []Gate, net int) Verdict {
 			fix = append(fix, d.Key+" N/M")
 		}
 	}
-	if net > r.Targets.P75 {
-		fix = append(fix, fmt.Sprintf("net LOC %d > %d", net, r.Targets.P75))
-	}
 	switch {
 	case len(block) > 0:
-		return Verdict{Status: "BLOCK", Reason: strings.Join(block, ", ")}
+		return Verdict{Status: Block, Reason: strings.Join(block, ", ")}
 	case len(fix) > 0:
-		return Verdict{Status: "FIX", Reason: strings.Join(fix, ", ")}
+		return Verdict{Status: Fix, Reason: strings.Join(fix, ", ")}
 	}
-	return Verdict{Status: "SHIP", Reason: "every relevant gate PASS"}
+	return Verdict{Status: Ship, Reason: "every relevant gate PASS"}
 }
 
 // prType maps intake's pr_type and a conventional "perf" title onto the report
@@ -192,4 +198,20 @@ func prType(intake, title string) string {
 		return "optimization"
 	}
 	return "feature"
+}
+
+// Summary renders the verdict, one row per gate and the net LOC (as context)
+// as Markdown, for a check run or any other text sink.
+func (rep Report) Summary() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "**%s**: %s\n\n| Gate | Status | Metric | Evidence |\n|---|---|---|---|\n", rep.Verdict.Status, rep.Verdict.Reason)
+	for _, g := range rep.Gates {
+		cites := make([]string, len(g.Evidence))
+		for i, e := range g.Evidence {
+			cites[i] = fmt.Sprintf("`%s:%d`", e.File, e.Line)
+		}
+		fmt.Fprintf(&b, "| %s | %s | %s | %s |\n", g.Key, g.Status, g.Metric, strings.Join(cites, " "))
+	}
+	fmt.Fprintf(&b, "\nNet LOC %d in %d code files (context only, not part of the verdict).\n", rep.LOC.Net, rep.LOC.FilesTouched)
+	return b.String()
 }

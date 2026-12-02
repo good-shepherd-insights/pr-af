@@ -16,7 +16,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -29,6 +28,7 @@ import (
 
 	"github.com/Agent-Field/pr-af/go/internal/afx"
 	"github.com/Agent-Field/pr-af/go/internal/config"
+	"github.com/Agent-Field/pr-af/go/internal/gatereport"
 	"github.com/Agent-Field/pr-af/go/internal/github"
 	"github.com/Agent-Field/pr-af/go/internal/hitl"
 	"github.com/Agent-Field/pr-af/go/internal/prompts"
@@ -148,7 +148,7 @@ type Orchestrator struct {
 	adversaryConfirmedCount  int
 	adversaryChallengedCount int
 	effectiveDepth           string
-	gateReport               json.RawMessage // pr-report/1, rubric path only
+	gateReport               *gatereport.Report // rubric path only
 
 	patchesCache    []prompts.StrPair
 	patchesCacheSet bool
@@ -492,7 +492,7 @@ func (o *Orchestrator) finish(
 	if err != nil {
 		return schemas.ReviewResult{}, err
 	}
-	result.GateReport = o.gateReport
+	o.publishGateReport(ctx, &result)
 	o.cleanupFn()
 	return result, nil
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/Agent-Field/agentfield/sdk/go/harness"
 	"github.com/Agent-Field/pr-af/go/internal/afx"
 	"github.com/Agent-Field/pr-af/go/internal/config"
+	"github.com/Agent-Field/pr-af/go/internal/github"
 	"github.com/Agent-Field/pr-af/go/internal/hitl"
 	"github.com/Agent-Field/pr-af/go/internal/reasoners"
 	"github.com/Agent-Field/pr-af/go/internal/schemas"
@@ -61,7 +62,11 @@ func (f *reviewFixtureApp) Harness(_ context.Context, prompt string, _ map[strin
 	return &harness.Result{Parsed: dest, Result: payload}, nil
 }
 
-type reviewFixtureGH struct{ reviews []schemas.GitHubReview }
+type reviewFixtureGH struct {
+	reviews   []schemas.GitHubReview
+	checkRuns []github.CheckRun
+	checkErr  error // returned by CreateCheckRun
+}
 
 func (*reviewFixtureGH) ParsePRURL(string) (string, string, int, error) { return "o", "r", 1, nil }
 func (*reviewFixtureGH) FetchPR(context.Context, string, string, int) (schemas.GitHubPRData, error) {
@@ -70,6 +75,10 @@ func (*reviewFixtureGH) FetchPR(context.Context, string, string, int) (schemas.G
 func (g *reviewFixtureGH) PostReview(_ context.Context, _ string, _ string, _ int, r schemas.GitHubReview, _ string) (map[string]any, error) {
 	g.reviews = append(g.reviews, r)
 	return map[string]any{"id": 1}, nil
+}
+func (g *reviewFixtureGH) CreateCheckRun(_ context.Context, _, _ string, run github.CheckRun) error {
+	g.checkRuns = append(g.checkRuns, run)
+	return g.checkErr
 }
 
 func fixtureRegistration[T any](app *agent.Agent, deps reasoners.Deps, name string, fn func(context.Context, reasoners.Deps, T) (map[string]any, error)) {
@@ -141,6 +150,9 @@ func TestReviewNeverPublishesCleanAfterHarnessFailure(t *testing.T) {
 					t.Fatal(err)
 				}
 				body := result.Review.Body
+				if len(gh.checkRuns) != 0 {
+					t.Fatalf("no-rubric review posted check runs: %+v", gh.checkRuns)
+				}
 				if tc.missing == "" {
 					if !strings.Contains(body, "Looks Good") {
 						t.Fatalf("successful review lost clean wording: %s", body)

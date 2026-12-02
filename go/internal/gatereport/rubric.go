@@ -18,10 +18,11 @@ type Dimension struct {
 	Relevant *bool  `json:"relevant"`
 }
 
-// Targets is the net-LOC target scale; net LOC over P75 forces FIX.
+// Targets are optional reference marks for the net-LOC chart. They are copied
+// into the report for display and never read by the verdict.
 type Targets struct {
-	Median int `json:"median"`
-	P75    int `json:"p75"`
+	Median int `json:"median,omitempty"`
+	P75    int `json:"p75,omitempty"`
 }
 
 // Rubric is a validated pr-rubric/1 document.
@@ -31,7 +32,7 @@ type Rubric struct {
 	Verdict    struct {
 		BlockIfFail []string `json:"block_if_fail"`
 	} `json:"verdict"`
-	Targets Targets `json:"targets"`
+	Targets *Targets `json:"targets,omitempty"`
 	LOC     struct {
 		Test    string `json:"test"`
 		Exclude string `json:"exclude"`
@@ -78,4 +79,15 @@ func (r *Rubric) validate() (err error) {
 		}
 	}
 	return nil
+}
+
+// relevantKeys lists the dimensions whose N/M forces FIX, in rubric order.
+func (r *Rubric) relevantKeys() []string {
+	var keys []string
+	for _, d := range r.Dimensions {
+		if *d.Relevant {
+			keys = append(keys, d.Key)
+		}
+	}
+	return keys
 }

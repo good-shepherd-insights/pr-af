@@ -3,6 +3,7 @@ package gatereport
 import (
 	"encoding/json"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -66,8 +67,13 @@ func TestParse(t *testing.T) {
 		t.Fatalf("absent rubric = %v, %v", r, err)
 	}
 	r := mustParse(t, rawRubric(t))
-	if len(r.Dimensions) != 7 || r.Targets.P75 != 400 || r.Dimensions[5].Brief != "" || *r.Dimensions[5].Relevant {
+	if len(r.Dimensions) != 7 || r.Targets == nil || r.Targets.P75 != 400 || r.Dimensions[5].Brief != "" || *r.Dimensions[5].Relevant {
 		t.Fatalf("testdata rubric decoded as %+v", r)
+	}
+	noTargets := rawRubric(t)
+	delete(noTargets, "targets") // optional chart reference marks
+	if r := mustParse(t, noTargets); r.Targets != nil {
+		t.Fatalf("rubric without targets decoded targets %+v", r.Targets)
 	}
 	for name, mutate := range map[string]func(m map[string]any){
 		"schema":        func(m map[string]any) { m["schema"] = "pr-rubric/2" },
@@ -135,18 +141,50 @@ func TestVerdictMatrix(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		gates []Gate
-		net   int
 		want  string
 	}{
-		{"all pass", pass(), 10, "SHIP"},
-		{"irrelevant N/M", set(pass(), 5, NotMeasured), 10, "SHIP"},
-		{"relevant N/M", set(pass(), 6, NotMeasured), 10, "FIX"},
-		{"non-blocking FAIL", set(pass(), 4, Fail), 10, "FIX"},
-		{"over p75", pass(), 401, "FIX"},
-		{"blocking FAIL at low LOC", set(pass(), 3, Fail), 5, "BLOCK"},
+		{"all pass", pass(), "SHIP"},
+		{"irrelevant N/M", set(pass(), 5, NotMeasured), "SHIP"},
+		{"relevant N/M", set(pass(), 6, NotMeasured), "FIX"},
+		{"non-blocking FAIL", set(pass(), 4, Fail), "FIX"},
+		{"blocking FAIL", set(pass(), 3, Fail), "BLOCK"},
 	} {
-		if got := decide(r, tc.gates, tc.net); got.Status != tc.want {
+		if got := decide(r, tc.gates); got.Status != tc.want {
 			t.Errorf("%s: verdict = %+v, want %s", tc.name, got, tc.want)
+		}
+	}
+}
+
+// Net LOC is reported but never decides: the same gates give the same verdict
+// at any size, with or without the targets reference marks.
+func TestVerdictIgnoresLOC(t *testing.T) {
+	noTargets := rawRubric(t)
+	delete(noTargets, "targets")
+	for _, r := range []*Rubric{mustParse(t, rawRubric(t)), mustParse(t, noTargets)} {
+		for _, additions := range []int{0, 100000} {
+			pr := fixturePR()
+			pr.ChangedFiles[0].Additions = additions
+			rep := Build(r, Input{PR: pr})
+			if rep.LOC.Net != additions-1 || rep.Verdict != (Verdict{Status: "SHIP", Reason: "every relevant gate PASS"}) {
+				t.Errorf("net %d, targets %v: verdict = %+v", rep.LOC.Net, r.Targets, rep.Verdict)
+			}
+		}
+	}
+}
+
+func TestSummary(t *testing.T) {
+	rep := Build(mustParse(t, rawRubric(t)), Input{PR: fixturePR(),
+		Findings: []schemas.ReviewFinding{finding("duplication", "src/app.ts", 11, "important")}})
+	got := rep.Summary()
+	for _, want := range []string{
+		"**BLOCK**: duplication FAIL",
+		"| duplication | FAIL | 1 of 1 findings cited | `src/app.ts:11` |",
+		"| optimization | N/M | not measured |  |",
+		"| tests | PASS | 0 findings |  |",
+		"Net LOC 1 in 1 code files (context only",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("summary lacks %q:\n%s", want, got)
 		}
 	}
 }
@@ -169,8 +207,13 @@ func TestReportMatchesPRSchema(t *testing.T) {
 	}
 	rep := Build(mustParse(t, rawRubric(t)), Input{PR: fixturePR(), PRURL: "https://github.com/o/r/pull/7", IntakeType: "feature",
 		Findings: []schemas.ReviewFinding{finding("patchwork", "src/app.ts", 12, "critical")}})
-	if rep.Verdict.Status != "BLOCK" || !strings.Contains(rep.Rules.FixIf, "400") || rep.PR.URL != "https://github.com/o/r/pull/7" {
+	if rep.Verdict.Status != "BLOCK" || rep.Targets.P75 != 400 || rep.PR.URL != "https://github.com/o/r/pull/7" {
 		t.Fatalf("report = %+v", rep)
+	}
+	for _, rule := range []string{rep.Rules.FixIf, rep.Rules.ShipIf} {
+		if regexp.MustCompile(`(?i)\b(loc|lines?)\b`).MatchString(rule) || !strings.Contains(rule, "relevant: duplication, coupling, slop, patchwork, extensibility, tests") {
+			t.Errorf("rule %q must name the relevant gates and never LOC", rule)
+		}
 	}
 	b, _ := json.Marshal(rep)
 	var doc any

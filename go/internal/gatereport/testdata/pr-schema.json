@@ -4,69 +4,204 @@
   "title": "PR gate report data (pr-report/1)",
   "description": "Input for pr_render.py -> pr-report.template.html. One JSON = one pull request. The renderer only displays these values; it never computes a verdict, gate status, trend or fix. Every section always renders with a fixed number of slots, so a missing or null field degrades in place (shown as '—', an empty slot, or the empty-state text noted per field) and the HTML skeleton stays identical for any project and PR.",
   "type": "object",
-  "required": ["schema", "project", "pr", "loc", "verdict", "gates"],
+  "required": [
+    "schema",
+    "project",
+    "pr",
+    "loc",
+    "verdict",
+    "gates"
+  ],
   "properties": {
-    "schema": { "const": "pr-report/1" },
-    "date": { "type": "string", "format": "date", "description": "Report date in the masthead. Missing: '—'." },
+    "schema": {
+      "const": "pr-report/1"
+    },
+    "date": {
+      "type": "string",
+      "format": "date",
+      "description": "Report date in the masthead. Missing: '—'."
+    },
     "project": {
       "type": "object",
-      "required": ["name"],
+      "required": [
+        "name"
+      ],
       "properties": {
-        "name": { "type": "string", "description": "Masthead project slug. Missing: '—'." },
-        "url": { "type": "string", "format": "uri", "description": "Repo link. Missing: '#'." }
+        "name": {
+          "type": "string",
+          "description": "Masthead project slug. Missing: '—'."
+        },
+        "url": {
+          "type": "string",
+          "format": "uri",
+          "description": "Repo link. Missing: '#'."
+        }
       }
     },
     "pr": {
       "type": "object",
-      "required": ["number", "title", "type"],
+      "required": [
+        "number",
+        "title",
+        "type"
+      ],
       "properties": {
-        "number": { "type": "integer" },
-        "title": { "type": "string", "description": "Full title, kept in the link title attribute. Visible text is clipped to 8 words and 50 characters with an ellipsis (class pr-title)." },
-        "url": { "type": "string", "format": "uri", "description": "PR link. Missing: '#'." },
-        "type": { "enum": ["feature", "fix", "optimization"], "description": "Type chip." },
-        "merged": { "type": ["string", "null"], "format": "date" },
-        "author": { "type": ["string", "null"] },
-        "base": { "type": ["string", "null"], "description": "Base SHA of the diff." },
-        "head": { "type": ["string", "null"], "description": "Head SHA of the diff." }
+        "number": {
+          "type": "integer"
+        },
+        "title": {
+          "type": "string",
+          "description": "Full title, kept in the link title attribute. Visible text is clipped to 8 words and 50 characters with an ellipsis (class pr-title)."
+        },
+        "url": {
+          "type": "string",
+          "format": "uri",
+          "description": "PR link. Missing: '#'."
+        },
+        "type": {
+          "enum": [
+            "feature",
+            "fix",
+            "optimization"
+          ],
+          "description": "Type chip."
+        },
+        "merged": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date"
+        },
+        "author": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "base": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Base SHA of the diff."
+        },
+        "head": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Head SHA of the diff."
+        }
       }
     },
     "loc": {
       "type": "object",
-      "required": ["net", "files_touched"],
+      "required": [
+        "net",
+        "files_touched"
+      ],
       "properties": {
-        "net": { "type": ["integer", "null"], "description": "HERO number. Net code LOC (added - removed; lockfiles, generated, content, docs, assets and tests excluded). Shown huge; marker on the target scale. Values above targets.scale_max clamp to the right edge with an arrow; negatives clamp to 0 but keep their sign in the label. null: '—', no marker." },
-        "added": { "type": ["integer", "null"] },
-        "removed": { "type": ["integer", "null"] },
-        "files_touched": { "type": ["integer", "null"], "description": "Code files in the diff. null: '—'." },
-        "test_lines": { "type": ["integer", "null"], "description": "Test lines added (reported separately, not in net)." }
+        "net": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "HERO number. Net code LOC (added - removed; lockfiles, generated, content, docs, assets and tests excluded). Shown huge; marker on the reference scale (context only; never decides the verdict). Values above targets.scale_max clamp to the right edge with an arrow; negatives clamp to 0 but keep their sign in the label. null: '—', no marker."
+        },
+        "added": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "removed": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "files_touched": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Code files in the diff. null: '—'."
+        },
+        "test_lines": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Test lines added (reported separately, not in net)."
+        }
       }
     },
     "targets": {
       "type": "object",
-      "description": "Target scale. Missing: defaults median 150, p75 400, scale_max 800.",
+      "description": "Optional chart reference marks only (e.g. the project's median and p75 net LOC). Display context: NOT targets, limits or cutoffs, and never part of any gate or the verdict. Missing: no reference marks are drawn.",
       "properties": {
-        "median": { "type": "number", "default": 150 },
-        "p75": { "type": "number", "default": 400 },
-        "scale_max": { "type": "number", "default": 800, "description": "Right edge of the hero and context scales." }
+        "median": {
+          "type": "number",
+          "description": "Reference mark on the LOC scale (display only, not a target)."
+        },
+        "p75": {
+          "type": "number",
+          "description": "Reference mark on the LOC scale (display only, not a limit)."
+        },
+        "scale_max": {
+          "type": "number",
+          "default": 800,
+          "description": "Right edge of the hero and context scales (display only)."
+        }
       }
     },
     "verdict": {
       "type": "object",
-      "required": ["status"],
+      "required": [
+        "status"
+      ],
       "properties": {
-        "status": { "enum": ["SHIP", "FIX", "BLOCK"], "description": "Displayed as-is in large type with the status edge (SHIP green, FIX amber, BLOCK red). Decided upstream by `rules`. Missing or unknown: '—' in grey." },
-        "reason": { "type": "string", "description": "One prose line, clipped to 8 words. Empty: line left blank (height kept)." },
-        "rule_hit": { "type": "string", "description": "Which rule produced the verdict. Data only, not displayed." }
+        "status": {
+          "enum": [
+            "SHIP",
+            "FIX",
+            "BLOCK"
+          ],
+          "description": "Displayed as-is in large type with the status edge (SHIP green, FIX amber, BLOCK red). Decided upstream by `rules`. Missing or unknown: '—' in grey."
+        },
+        "reason": {
+          "type": "string",
+          "description": "One prose line, clipped to 8 words. Empty: line left blank (height kept)."
+        },
+        "rule_hit": {
+          "type": "string",
+          "description": "Which rule produced the verdict. Data only, not displayed."
+        }
       }
     },
     "rules": {
       "type": "object",
       "description": "The deterministic verdict rule, carried in the data so it is visible next to the result. Not displayed; the renderer never evaluates it.",
       "properties": {
-        "block_if_any_fail": { "type": "array", "items": { "type": "string" }, "description": "BLOCK if any of these gates FAILs, at any LOC: duplication, coupling, slop, patchwork." },
-        "fix_if": { "type": "string", "description": "FIX if no blocking gate failed AND (tests, extensibility or optimization failed OR a gate is N/M OR net LOC > 400)." },
-        "ship_if": { "type": "string", "description": "SHIP only if every gate is measured and PASS and net LOC <= 400." },
-        "n_m_counts_as_pass": { "const": false }
+        "block_if_any_fail": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "BLOCK if any of these gates FAILs, at any size: duplication, coupling, slop, patchwork."
+        },
+        "fix_if": {
+          "type": "string",
+          "description": "FIX if no blocking gate failed AND (any other gate FAILs OR a relevant gate is N/M). Must not mention line count: LOC never decides the verdict."
+        },
+        "ship_if": {
+          "type": "string",
+          "description": "SHIP only if no gate FAILs and every relevant gate is measured and PASS. Must not mention line count."
+        },
+        "n_m_counts_as_pass": {
+          "const": false
+        }
       }
     },
     "gates": {
@@ -75,26 +210,71 @@
       "maxItems": 7,
       "items": {
         "type": "object",
-        "required": ["key", "status"],
+        "required": [
+          "key",
+          "status"
+        ],
         "properties": {
-          "key": { "enum": ["duplication", "coupling", "slop", "patchwork", "extensibility", "optimization", "tests"] },
-          "label": { "type": "string", "description": "Optional display label override." },
-          "status": { "enum": ["PASS", "FAIL", "N/M"], "description": "PASS green check ring, FAIL red disc, N/M grey dashed ring (not measured; never shown or counted as a pass). Any other value renders as N/M." },
-          "metric": { "type": ["string", "null"], "description": "Short label under the mark, e.g. '16 clones · 232 lines'. Clipped to 26 chars. null: '—'." },
+          "key": {
+            "enum": [
+              "duplication",
+              "coupling",
+              "slop",
+              "patchwork",
+              "extensibility",
+              "optimization",
+              "tests"
+            ]
+          },
+          "label": {
+            "type": "string",
+            "description": "Optional display label override."
+          },
+          "status": {
+            "enum": [
+              "PASS",
+              "FAIL",
+              "N/M"
+            ],
+            "description": "PASS green check ring, FAIL red disc, N/M grey dashed ring (not measured; never shown or counted as a pass). Any other value renders as N/M."
+          },
+          "metric": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Short label under the mark, e.g. '16 clones · 232 lines'. Clipped to 26 chars. null: '—'."
+          },
           "evidence": {
             "type": "array",
             "description": "Required non-empty when status is FAIL. The first 3 render as file:line chips (basename:line, full path in title attr) and the rest as '+N more'. Ignored for PASS/N/M; those rows show 'clean' / 'not measured' in the same fixed-height row.",
             "items": {
               "type": "object",
-              "required": ["file", "line"],
+              "required": [
+                "file",
+                "line"
+              ],
               "properties": {
-                "file": { "type": "string", "description": "Repo-relative path on the head side." },
-                "line": { "type": "integer", "minimum": 1, "description": "New-side line number." },
-                "why": { "type": "string", "description": "Optional; not displayed." }
+                "file": {
+                  "type": "string",
+                  "description": "Repo-relative path on the head side."
+                },
+                "line": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "New-side line number."
+                },
+                "why": {
+                  "type": "string",
+                  "description": "Optional; not displayed."
+                }
               }
             }
           },
-          "source": { "type": "string", "description": "Where the status came from. Not displayed." }
+          "source": {
+            "type": "string",
+            "description": "Where the status came from. Not displayed."
+          }
         }
       }
     },
@@ -103,11 +283,24 @@
       "description": "Per-file net LOC for the LOC-vs-quality strip. The renderer sorts by |net| and shows the top 10 in 10 fixed slots; only the biggest is labelled. Bar is red if failed_gates is non-empty, else indigo; negative net renders as an outline bar. Missing/empty: empty slots and 'no file data'.",
       "items": {
         "type": "object",
-        "required": ["path", "net"],
+        "required": [
+          "path",
+          "net"
+        ],
         "properties": {
-          "path": { "type": "string" },
-          "net": { "type": "integer" },
-          "failed_gates": { "type": "array", "items": { "type": "string" }, "description": "Gate keys whose FAIL evidence cites this file. Precomputed in the data." }
+          "path": {
+            "type": "string"
+          },
+          "net": {
+            "type": "integer"
+          },
+          "failed_gates": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Gate keys whose FAIL evidence cites this file. Precomputed in the data."
+          }
         }
       }
     },
@@ -116,24 +309,60 @@
       "description": "Compact project baseline under the PR. Missing or baseline null: the same slot renders 'no baseline', empty gate columns ('—') and a grey dash instead of the trend arrow.",
       "properties": {
         "baseline": {
-          "type": ["object", "null"],
+          "type": [
+            "object",
+            "null"
+          ],
           "properties": {
-            "units": { "type": "integer", "description": "Project changes scored." },
-            "net_median": { "type": "number", "description": "Project median net LOC per change (solid tick)." },
-            "net_p75": { "type": "number", "description": "Project p75 net LOC (dashed tick)." },
+            "units": {
+              "type": "integer",
+              "description": "Project changes scored."
+            },
+            "net_median": {
+              "type": "number",
+              "description": "Project median net LOC per change (solid tick)."
+            },
+            "net_p75": {
+              "type": "number",
+              "description": "Project p75 net LOC (dashed tick)."
+            },
             "gate_pass": {
               "type": "object",
               "description": "Project pass rate per gate key: {pass, total}, or null when the project has no baseline for that gate (column shows '—').",
               "additionalProperties": {
-                "type": ["object", "null"],
-                "required": ["pass", "total"],
-                "properties": { "pass": { "type": "integer" }, "total": { "type": "integer" } }
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "required": [
+                  "pass",
+                  "total"
+                ],
+                "properties": {
+                  "pass": {
+                    "type": "integer"
+                  },
+                  "total": {
+                    "type": "integer"
+                  }
+                }
               }
             }
           }
         },
-        "trend": { "enum": ["up", "flat", "down", null], "description": "Whether this PR moves the project up or down. Shown as one arrow. Decided upstream." },
-        "trend_rule": { "type": "string", "description": "Rule used for trend (data only): down if any blocking gate fails; up if all measured gates pass and net LOC <= project median; else flat." }
+        "trend": {
+          "enum": [
+            "up",
+            "flat",
+            "down",
+            null
+          ],
+          "description": "Whether this PR moves the project up or down. Shown as one arrow. Decided upstream."
+        },
+        "trend_rule": {
+          "type": "string",
+          "description": "Rule used for trend (data only): down if any blocking gate fails; up if all measured gates pass and net LOC <= project median; else flat."
+        }
       }
     },
     "fixes": {
@@ -142,22 +371,35 @@
       "description": "Up to 3 fix chips in 3 fixed slots. Missing/empty: first slot says 'Nothing to fix' when verdict is SHIP, else 'No fixes listed'; other slots blank.",
       "items": {
         "type": "object",
-        "required": ["text", "impact"],
+        "required": [
+          "text",
+          "impact"
+        ],
         "properties": {
-          "text": { "type": "string", "description": "Imperative, max 6 words (clipped). class prose." },
-          "impact": { "type": "string", "description": "Impact number taken from the data, e.g. '−553 LOC'. class lbl." }
+          "text": {
+            "type": "string",
+            "description": "Imperative, max 6 words (clipped). class prose."
+          },
+          "impact": {
+            "type": "string",
+            "description": "Impact number taken from the data, e.g. '−553 LOC'. class lbl."
+          }
         }
       }
     },
     "gaps": {
       "type": "array",
       "maxItems": 3,
-      "items": { "type": "string" },
+      "items": {
+        "type": "string"
+      },
       "description": "Data gaps footnote, 3 fixed slots, each clipped to 6 words. Empty: 'No data gaps'."
     },
     "sources": {
       "type": "array",
-      "items": { "type": "string" },
+      "items": {
+        "type": "string"
+      },
       "description": "Provenance, written into an HTML comment only."
     }
   }
