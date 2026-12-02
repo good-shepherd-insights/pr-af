@@ -163,6 +163,7 @@ type ReviewDimensionInput struct {
 	AllDimensionNames []string          `json:"all_dimension_names"`
 	ReviewerFeedback  string            `json:"reviewer_feedback"`
 	PrimedCode        string            `json:"primed_code"`
+	StaticBrief       string            `json:"static_brief,omitempty"` // replaces the default review brief
 }
 
 func (r *ReviewDimensionInput) UnmarshalJSON(b []byte) error {

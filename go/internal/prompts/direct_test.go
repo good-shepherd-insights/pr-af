@@ -139,6 +139,13 @@ func TestObligationsGolden(t *testing.T) {
 	assertGolden(t, "obligations_C", ExtractObligationsPrompt([]StrPair{{Key: "client.py", Val: bigFiller("hunk", 9500)}}, fixtureRepo, ""))
 }
 
+func TestReviewDimensionStaticBriefReplacesDefault(t *testing.T) {
+	p := ReviewDimensionPrompt(ReviewDimensionOptions{ReviewPrompt: "q", TargetFiles: []string{"a.go"}, StaticBrief: "## Gate brief\n"})
+	if !strings.Contains(p, "## Gate brief") || strings.Contains(p, reviewDimStatic) {
+		t.Fatalf("StaticBrief must replace the default brief:\n%s", p)
+	}
+}
+
 func TestReviewDimensionGolden(t *testing.T) {
 	assertGolden(t, "review_dimension_A", ReviewDimensionPrompt(ReviewDimensionOptions{
 		ReviewPrompt:      "Verify the retry decorator preserves error types raised by the wrapped call.",

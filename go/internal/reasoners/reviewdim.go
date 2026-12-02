@@ -63,6 +63,7 @@ func ReviewDimension(ctx context.Context, deps Deps, in ReviewDimensionInput) (o
 		AllDimensionNames: in.AllDimensionNames,
 		ReviewerFeedback:  in.ReviewerFeedback,
 		PrimedCode:        in.PrimedCode,
+		StaticBrief:       in.StaticBrief,
 	})
 
 	parsed, res, err := harnessx.Run[reviewFindingsResult](ctx, deps.Harness, prompt, harness.Options{Cwd: in.RepoPath})

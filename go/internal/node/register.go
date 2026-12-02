@@ -182,4 +182,4 @@ var reviewInputSchema = json.RawMessage(`{"type":"object","additionalProperties"
 	`"models":{"type":"object"},"max_concurrent_reviewers":{"type":"integer"},"max_coverage_iterations":{"type":"integer"},` +
 	`"max_review_depth":{"type":"integer","default":2},"output_format":{"type":"string","default":"github"},` +
 	`"dry_run":{"type":"boolean","default":false},"post_pr_number":{"type":"integer"},` +
-	`"suggestion_mode":{"type":"string","default":"comment"}}}`)
+	`"suggestion_mode":{"type":"string","default":"comment"},"rubric":{"type":"object"}}}`)

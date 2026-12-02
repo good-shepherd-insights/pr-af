@@ -118,6 +118,9 @@ func (o *Orchestrator) runReviewPhases(
 	anatomy schemas.AnatomyResult,
 	reviewDepth, reviewerFeedback string,
 ) (schemas.ReviewPlan, []schemas.ScoredFinding, error) {
+	if o.config.Rubric != nil {
+		return o.runRubricPhases(ctx, reviewerFeedback)
+	}
 	plan, err := o.runMetaSelectors(ctx, intake, anatomy, reviewDepth, reviewerFeedback)
 	if err != nil {
 		return schemas.ReviewPlan{}, nil, err
@@ -502,6 +505,7 @@ func (o *Orchestrator) runParallelReview(
 				AllDimensionNames: otherNames,
 				ReviewerFeedback:  feedback,
 				PrimedCode:        primed,
+				StaticBrief:       o.reviewerBrief(),
 			})
 			if err != nil {
 				return err

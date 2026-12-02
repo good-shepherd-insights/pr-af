@@ -3,6 +3,7 @@ package config
 import (
 	"sort"
 
+	"github.com/Agent-Field/pr-af/go/internal/gatereport"
 	"github.com/Agent-Field/pr-af/go/internal/schemas"
 )
 
@@ -78,6 +79,9 @@ type ReviewConfig struct {
 	IgnorePaths []string         `json:"ignore_paths"`
 	Hints       []string         `json:"hints"`
 	DepthRules  []map[string]any `json:"depth_rules"`
+
+	// Rubric, when set, runs the gate-only review (orch/rubric.go).
+	Rubric *gatereport.Rubric `json:"-"`
 }
 
 // DefaultIgnorePaths is the config.py glob ignore list. Returned fresh per call.
@@ -162,6 +166,16 @@ func (ReviewConfig) FromInput(in schemas.ReviewInput) (ReviewConfig, error) {
 
 	if in.SuggestionMode != "" {
 		c.Comments.SuggestionMode = in.SuggestionMode
+	}
+
+	if c.Rubric, err = gatereport.Parse(in.Rubric); err != nil {
+		return ReviewConfig{}, err
+	}
+	if c.Rubric != nil {
+		c.Comments.MergeGateEnabled = false
+		c.Comments.PolishEnabled = false
+		// Sub-review findings (<key>_subN) are never scored by the rubric.
+		c.Budget.MaxReviewDepth = 0
 	}
 
 	return c, nil

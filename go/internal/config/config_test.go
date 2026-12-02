@@ -507,6 +507,38 @@ func TestFromInputEmptyOverridesKeepDefaults(t *testing.T) {
 	}
 }
 
+func TestFromInputRubricSwitchesOffMergeGateAndPolish(t *testing.T) {
+	clearConfigEnv(t)
+	if c := mustFromInput(t, schemas.ReviewInput{}); c.Rubric != nil || !c.Comments.MergeGateEnabled || !c.Comments.PolishEnabled {
+		t.Fatalf("no rubric must keep the defaults: rubric=%v merge=%v polish=%v", c.Rubric, c.Comments.MergeGateEnabled, c.Comments.PolishEnabled)
+	}
+	raw, err := os.ReadFile("../gatereport/testdata/rubric.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := mustFromInput(t, schemas.ReviewInput{Rubric: raw})
+	if c.Rubric == nil || c.Comments.MergeGateEnabled || c.Comments.PolishEnabled {
+		t.Fatalf("rubric: rubric=%v merge=%v polish=%v", c.Rubric, c.Comments.MergeGateEnabled, c.Comments.PolishEnabled)
+	}
+	if _, err := (ReviewConfig{}).FromInput(schemas.ReviewInput{Rubric: []byte(`{"schema":"pr-rubric/1"}`)}); err == nil {
+		t.Fatal("an invalid rubric must be rejected")
+	}
+}
+
+func TestFromInputRubricForcesZeroReviewDepth(t *testing.T) {
+	clearConfigEnv(t)
+	raw, err := os.ReadFile("../gatereport/testdata/rubric.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := mustFromInput(t, schemas.ReviewInput{Rubric: raw, MaxReviewDepth: 2}); c.Budget.MaxReviewDepth != 0 {
+		t.Fatalf("rubric: MaxReviewDepth = %d, want 0", c.Budget.MaxReviewDepth)
+	}
+	if c := mustFromInput(t, schemas.ReviewInput{MaxReviewDepth: 2}); c.Budget.MaxReviewDepth != 2 {
+		t.Fatalf("no rubric: MaxReviewDepth = %d, want 2", c.Budget.MaxReviewDepth)
+	}
+}
+
 func countOf(xs []string, v string) int {
 	n := 0
 	for _, x := range xs {
