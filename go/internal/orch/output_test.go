@@ -8,6 +8,7 @@ package orch
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"sort"
@@ -55,6 +56,10 @@ func (g *ownPRFallbackGH) PostReview(_ context.Context, _ string, _ string, _ in
 		return nil, &github.APIError{StatusCode: 422, Body: "review cannot be submitted on your own pull request"}
 	}
 	return map[string]any{"id": 42}, nil
+}
+
+func (g *ownPRFallbackGH) CreateCheckRun(context.Context, string, string, github.CheckRun) error {
+	return errors.New("no check run expected")
 }
 
 func TestPostReview_OwnPR422FallsBackToComment(t *testing.T) {

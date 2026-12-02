@@ -147,6 +147,7 @@ type Orchestrator struct {
 	adversaryConfirmedCount  int
 	adversaryChallengedCount int
 	effectiveDepth           string
+	gate                     gateState // rubric path only (rubric.go)
 
 	patchesCache    []prompts.StrPair
 	patchesCacheSet bool
@@ -490,6 +491,7 @@ func (o *Orchestrator) finish(
 	if err != nil {
 		return schemas.ReviewResult{}, err
 	}
+	o.attachGateReport(&result)
 	o.cleanupFn()
 	return result, nil
 }

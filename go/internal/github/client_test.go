@@ -634,8 +634,8 @@ func TestPostReview_RetriesExhausted(t *testing.T) {
 	rec.mu.Lock()
 	calls := rec.calls
 	rec.mu.Unlock()
-	if calls != postReviewMaxAttempts {
-		t.Errorf("POST calls = %d, want %d", calls, postReviewMaxAttempts)
+	if calls != postMaxAttempts {
+		t.Errorf("POST calls = %d, want %d", calls, postMaxAttempts)
 	}
 	if want := []time.Duration{2 * time.Second, 4 * time.Second}; !equalDurations(delays, want) {
 		t.Errorf("backoff delays = %v, want %v", delays, want)
@@ -692,7 +692,7 @@ func TestPostReview_DoesNotRetryOtherClientErrors(t *testing.T) {
 	}
 }
 
-func TestIsRetryablePostReviewError_StatusBoundaries(t *testing.T) {
+func TestIsRetryablePostError_StatusBoundaries(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		status int
@@ -705,16 +705,16 @@ func TestIsRetryablePostReviewError_StatusBoundaries(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := &APIError{StatusCode: tc.status}
-			if got := isRetryablePostReviewError(err); got != tc.want {
-				t.Errorf("isRetryablePostReviewError(status %d) = %t, want %t", tc.status, got, tc.want)
+			if got := isRetryablePostError(err); got != tc.want {
+				t.Errorf("isRetryablePostError(status %d) = %t, want %t", tc.status, got, tc.want)
 			}
 		})
 	}
 
-	if !isRetryablePostReviewError(&transportError{err: errors.New("connection reset")}) {
+	if !isRetryablePostError(&transportError{err: errors.New("connection reset")}) {
 		t.Error("transport error should be retryable")
 	}
-	if isRetryablePostReviewError(errors.New("payload marshal failure")) {
+	if isRetryablePostError(errors.New("payload marshal failure")) {
 		t.Error("ordinary local error should not be retryable")
 	}
 }

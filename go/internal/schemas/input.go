@@ -1,5 +1,7 @@
 package schemas
 
+import "encoding/json"
+
 // This file ports schemas/input.py — the pipeline entry-point structs.
 
 // ReviewInput is the top-level input to the PR-AF pipeline.
@@ -45,6 +47,9 @@ type ReviewInput struct {
 
 	// Comment formatting.
 	SuggestionMode string `json:"suggestion_mode"` // comment | code
+
+	// Rubric (pr-rubric/1) routes the review to the gate-only path; absent keeps the default pipeline.
+	Rubric json.RawMessage `json:"rubric,omitempty"`
 }
 
 // GitHubPRData is the data fetched from the GitHub API for a pull request.

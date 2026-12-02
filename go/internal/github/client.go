@@ -1,6 +1,6 @@
 // Package github is a small REST client for the GitHub API used by the PR-AF
 // review pipeline: fetch a PR (metadata + changed files + commits + unified
-// diff), and post a review with inline comments.
+// diff), post a review with inline comments, and post a check run.
 //
 // It is a faithful port of src/pr_af/github/client.py. Behavioural contract
 // (byte-exact with Python):
@@ -53,7 +53,7 @@ import (
 
 const defaultBaseURL = "https://api.github.com"
 
-const postReviewMaxAttempts = 3
+const postMaxAttempts = 3
 
 var prURLRe = regexp.MustCompile(`^https?://github\.com/([^/]+)/([^/]+)/pull/(\d+)`)
 
@@ -85,6 +85,7 @@ type Client interface {
 	ParsePRURL(url string) (owner, repo string, number int, err error)
 	FetchPR(ctx context.Context, owner, repo string, number int) (schemas.GitHubPRData, error)
 	PostReview(ctx context.Context, owner, repo string, number int, review schemas.GitHubReview, commitID string) (map[string]any, error)
+	CreateCheckRun(ctx context.Context, owner, repo string, run CheckRun) error
 }
 
 type cachedToken struct {
@@ -504,28 +505,62 @@ func (c *client) PostReview(ctx context.Context, owner, repo string, number int,
 		payload["comments"] = comments
 	}
 
+	body, err := c.postJSON(ctx, owner, repo, fmt.Sprintf("pulls/%d/reviews", number), payload)
+	if err != nil {
+		return nil, err
+	}
+	var result map[string]any
+	if err := json.Unmarshal(body, &result); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+// CheckRun is a completed check run: Conclusion is a GitHub check conclusion
+// (success, failure, ...), Title and Summary its output.
+type CheckRun struct {
+	Name       string
+	HeadSHA    string
+	Conclusion string
+	Title      string
+	Summary    string
+}
+
+// CreateCheckRun posts a completed check run on run.HeadSHA. GitHub accepts it
+// only from a GitHub App installation token with checks:write; any other token
+// gets a *APIError (403).
+func (c *client) CreateCheckRun(ctx context.Context, owner, repo string, run CheckRun) error {
+	_, err := c.postJSON(ctx, owner, repo, "check-runs", map[string]any{
+		"name":       run.Name,
+		"head_sha":   run.HeadSHA,
+		"status":     "completed",
+		"conclusion": run.Conclusion,
+		"output":     map[string]string{"title": run.Title, "summary": run.Summary},
+	})
+	return err
+}
+
+// postJSON POSTs payload to /repos/{owner}/{repo}/{path}, retrying transient
+// failures (5xx, transport) with 2s/4s backoff and failing fast on 4xx.
+func (c *client) postJSON(ctx context.Context, owner, repo, path string, payload any) ([]byte, error) {
 	authHeaders, err := c.headersForRepo(ctx, owner, repo)
 	if err != nil {
 		return nil, err
 	}
-	endpoint := fmt.Sprintf("%s/repos/%s/%s/pulls/%d/reviews", c.baseURL, owner, repo, number)
+	endpoint := fmt.Sprintf("%s/repos/%s/%s/%s", c.baseURL, owner, repo, path)
 
 	var lastErr error
-	for attempt := 0; attempt < postReviewMaxAttempts; attempt++ {
+	for attempt := 0; attempt < postMaxAttempts; attempt++ {
 		body, err := c.request(ctx, http.MethodPost, endpoint, authHeaders, payload, 60*time.Second)
 		if err == nil {
-			var result map[string]any
-			if err := json.Unmarshal(body, &result); err != nil {
-				return nil, err
-			}
-			return result, nil
+			return body, nil
 		}
-		if !isRetryablePostReviewError(err) {
+		if !isRetryablePostError(err) {
 			return nil, err
 		}
 
 		lastErr = err
-		if attempt == postReviewMaxAttempts-1 {
+		if attempt == postMaxAttempts-1 {
 			break
 		}
 		if err := c.sleep(ctx, time.Duration(1<<(attempt+1))*time.Second); err != nil {
@@ -535,10 +570,10 @@ func (c *client) PostReview(ctx context.Context, owner, repo string, number int,
 	return nil, lastErr
 }
 
-// isRetryablePostReviewError reports whether a review creation failure is
-// transient. Client errors are deliberately excluded so the orchestrator can
-// retain ownership of its semantic 422 own-PR fallback.
-func isRetryablePostReviewError(err error) bool {
+// isRetryablePostError reports whether a postJSON failure (a review or
+// a check run) is transient. Client errors are deliberately excluded so the
+// orchestrator can retain ownership of its semantic 422 own-PR fallback.
+func isRetryablePostError(err error) bool {
 	var apiErr *APIError
 	if errors.As(err, &apiErr) {
 		return apiErr.StatusCode >= 500 && apiErr.StatusCode <= 599

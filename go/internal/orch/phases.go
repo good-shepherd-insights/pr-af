@@ -118,6 +118,9 @@ func (o *Orchestrator) runReviewPhases(
 	anatomy schemas.AnatomyResult,
 	reviewDepth, reviewerFeedback string,
 ) (schemas.ReviewPlan, []schemas.ScoredFinding, error) {
+	if o.config.Rubric != nil {
+		return o.runRubricPhases(ctx, reviewerFeedback)
+	}
 	plan, err := o.runMetaSelectors(ctx, intake, anatomy, reviewDepth, reviewerFeedback)
 	if err != nil {
 		return schemas.ReviewPlan{}, nil, err
@@ -487,7 +490,7 @@ func (o *Orchestrator) runParallelReview(
 
 			stats.recordAttempt()
 			o.recordDimensionAttempt()
-			resultRaw, err := o.rfns.reviewDim(o.phaseContext(gctx, dim.ID+" ("+dim.Name+")"), o.reasonerDeps(), reasoners.ReviewDimensionInput{
+			resultRaw, err := o.rfns.reviewDim(o.phaseContext(gctx, dimensionTaskName(dim)), o.reasonerDeps(), reasoners.ReviewDimensionInput{
 				ReviewPrompt:      dim.ReviewPrompt,
 				TargetFiles:       dim.TargetFiles,
 				ContextFiles:      dim.ContextFiles,
@@ -512,7 +515,7 @@ func (o *Orchestrator) runParallelReview(
 			stats.recordResult(schemaParseFailed)
 			o.recordDimensionResult(schemaParseFailed)
 			if schemaParseFailed {
-				o.markIncomplete(dim.ID + " (" + dim.Name + ")")
+				o.markIncomplete(dimensionTaskName(dim))
 				select {
 				case ch <- []schemas.ReviewFinding{}:
 				case <-gctx.Done():
